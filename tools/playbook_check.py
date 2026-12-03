@@ -319,6 +319,59 @@ def _check_chat_init_router(path: Path, root: Path, text: str) -> list[Diagnosti
     return diagnostics
 
 
+def _check_explicit_section_pointers(path: Path, root: Path, text: str) -> list[Diagnostic]:
+    """Check explicit owner → section lists only in declared routing surfaces."""
+    relative = _relative_display(path, root)
+    if relative == "CHAT_INIT.md":
+        section_names = (CHAT_INIT_ROUTER_HEADING, "Repository Read Acquisition / Recovery Gate")
+    elif relative == "CAPABILITY_INDEX.md":
+        section_names = ("Capability pointers",)
+    else:
+        return []
+
+    lines = text.splitlines()
+    ranges = [r for name in section_names for r in _section_ranges(lines, name)]
+    main_ranges = _section_ranges(lines, CHAT_INIT_ROUTER_HEADING) if relative == "CHAT_INIT.md" else []
+    owner_cache: dict[Path, set[str]] = {}
+    diagnostics: list[Diagnostic] = []
+    pointer_re = re.compile(r"`([^`\n]+\.md)`\s*→\s*(`[^`\n]+`(?:\s*[、／]\s*`[^`\n]+`)*)")
+    for line_no, line in _outside_fence_lines(text):
+        if not any(start < line_no <= end for start, end in ranges):
+            continue
+        if relative == "CAPABILITY_INDEX.md":
+            cells = line.split("|")
+            if not line.startswith("|") or len(cells) < 4:
+                continue
+            line = cells[2]  # Only the canonical owner / implementation pointer column.
+        elif not line.lstrip().startswith(("- ", "→")):
+            continue
+        for match in pointer_re.finditer(line):
+            owner, targets = match.groups()
+            resolved = _machine_index_target(root, owner)
+            if resolved is None or not resolved.is_file():
+                # The existing CHAT_INIT minimum-router check owns missing-file diagnostics.
+                if not any(start < line_no <= end for start, end in main_ranges):
+                    diagnostics.append(Diagnostic(relative, line_no, "ROUTER_OWNER", f"Missing canonical owner target: {owner}"))
+                continue
+            if resolved not in owner_cache:
+                owner_text = resolved.read_text(encoding="utf-8")
+                headings = set(_heading_map(owner_text.splitlines()))
+                if owner == "DEBUG_VALIDATION.md":
+                    # Its inline scenario labels are explicit BEH IDs, not Markdown headings.
+                    for _, owner_line in _outside_fence_lines(owner_text):
+                        scenario = re.fullmatch(r"\*\*(BEH-\d{3})\s+—\s+.+\*\*", owner_line)
+                        if scenario:
+                            headings.add(scenario.group(1))
+                owner_cache[resolved] = headings
+            for target in CODE_SPAN_RE.findall(targets):
+                # A following artifact path is a separate pointer, not a section name.
+                if re.fullmatch(r"[\w./-]+\.(?:md|json|py|txt)", target):
+                    continue
+                if target not in owner_cache[resolved]:
+                    diagnostics.append(Diagnostic(relative, line_no, "ROUTER_SECTION", f"Missing heading target: {owner} → {target}"))
+    return diagnostics
+
+
 def _chat_init_routed_markdown_owners(root: Path) -> set[str] | None:
     path = root / "CHAT_INIT.md"
     if not path.exists():
@@ -535,6 +588,7 @@ def check_repository(root: Path) -> list[Diagnostic]:
         diagnostics.extend(_check_local_links(path, root, text))
         diagnostics.extend(_check_section_router(path, root, text))
         diagnostics.extend(_check_chat_init_router(path, root, text))
+        diagnostics.extend(_check_explicit_section_pointers(path, root, text))
         diagnostics.extend(_check_fences(path, root, text))
     diagnostics.extend(_check_same_repository_absolute_anchors(root))
     diagnostics.extend(_check_chatgpt_custom_instructions(root))

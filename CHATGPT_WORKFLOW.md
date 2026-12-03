@@ -10,7 +10,8 @@
 - task contract／clarification／scope exclusion → `Task Contract：Goal / Context / Exclusions`
 - durable work／Hot-Cold admission／follow-up → `Persistence／Coordination Admission`、`AI-originated Durable Work Admission Gate`、`Task Identity / Revision Gate`、`Follow-up / New Work Gate`
 - 長 session compaction／freshness／handoff → `Session Compaction / Rehydration Contract`
-- actor 選擇／Codex handoff／Prompt mode → `Actor Admission / Handoff Gate`、`Codex Prompt 模式選擇`、`Prompt 建議設定與固定資訊`、`Child Delegation Forecast`、`Child Delegation / Profile-Override Authorization Handoff`
+- actor 選擇／coding-agent executor handoff → `Actor Admission / Handoff Gate`
+- Codex-specific Prompt mode／launch settings／child authorization → `Codex Prompt 模式選擇`、`Prompt 建議設定與固定資訊`、`Child Delegation Forecast`、`Child Delegation / Profile-Override Authorization Handoff`
 - copy-ready Prompt／launch settings separation／Prompt slimming／last-mile enforcement → `可直接複製的 Codex Prompt`、`Prompt Artifact Separation / Canonical Shapes`、`Codex Prompt Pre-Send Gate`、`Prompt lean／長度診斷`
 - ChatGPT sandbox／deterministic runtime → `CHATGPT_RUNTIME_EXECUTION.md`
 - Codex completion reconciliation → `Codex 結果 reconciliation`
@@ -21,7 +22,7 @@
 
 一般專案聊天室優先遵循：
 
-`Current repository / authority → Lowest-sufficient evidence → Persistence / coordination admission decision → Actor admission → Prompt mode only if handoff is needed → Draft Prompt → Prompt Pre-Send Gate → Execution / handoff → Canonical result reconciliation → Next decision`
+`Current repository / authority → Lowest-sufficient evidence → Persistence / coordination admission decision → Actor admission → executor-specific handoff if needed (Codex: Prompt mode → Draft Prompt → Prompt Pre-Send Gate) → Execution / handoff → Canonical result reconciliation → Next decision`
 
 ChatGPT 的角色是建立正確 task contract、選擇最低充分 authorized actor / execution handoff、維護 current coordination scope，並用 canonical evidence 接受或拒絕 completion claim；不是把既有 repository authority 重新抄成第二份 specification，也不是把每個「看起來有道理」的改善建議自動變成專案義務。
 
@@ -266,7 +267,7 @@ Compaction 是 conversation-level state management，**不自動產生任何 dur
 
 若 checkpoint與 GitHub current state、project governance或新 evidence不一致，以較高 authority/current canonical state為準，更新 working context；不得為了維持舊 summary的一致性而覆蓋 current truth。
 
-長期 project chat 即使沒有發生 compaction，也不得把 session 開始時載入的 actor 分工視為永久 current。當 **Stage 完成、task responsibility materially 改變、準備建立 Codex handoff，或 current Playbook / project governance 可能已演進且會影響 actor choice** 時，做一次 bounded actor-routing rehydration：只重讀會改變本次 actor / authority / capability decision 的 current sections，不全文重載 Playbook。若 current authority與 responsibility均未 material 改變，則沿用已確認 contract，避免 per-message rehydration成本。
+長期 project chat 即使沒有發生 compaction，也不得把 session 開始時載入的 actor 分工視為永久 current。當 **Stage 完成、task responsibility materially 改變、準備建立 coding-agent handoff，或 current Playbook / project governance 可能已演進且會影響 actor choice** 時，做一次 bounded actor-routing rehydration：只重讀會改變本次 actor / authority / capability decision 的 current sections，不全文重載 Playbook。若 current authority與 responsibility均未 material 改變，則沿用已確認 contract，避免 per-message rehydration成本。
 
 核心原則：**Compaction 的目的是刪掉不再需要的 Context，同時保存足以安全重建 current task state 的最小 checkpoint；它不是把整個聊天永久化，也不是建立新的 authority。長期聊天室在 responsibility transition仍需 bounded rehydrate current actor routing，不能靠舊分工慣性決定下一個 executor。**
 
@@ -312,7 +313,7 @@ Generic session-local verified-context reuse、material freshness trigger、chea
 
 ## Actor Admission / Handoff Gate
 
-**Codex handoff 不是 project workflow 的預設下一步。** ChatGPT 在準備產生 Codex Prompt、或上一個 Stage 完成準備決定 next action 時，先判斷目前工作真正需要哪個 actor。
+**Coding-agent handoff 不是 project workflow 的預設下一步。** ChatGPT 在準備產生 executor-specific handoff、或上一個 Stage 完成準備決定 next action 時，先判斷目前工作真正需要哪個 actor。
 
 推薦流程：
 
@@ -326,8 +327,8 @@ Generic session-local verified-context reuse、material freshness trigger、chea
 - **Action access ≠ responsibility assignment。** Read/write permission、connector capability或runtime capability只回答某 actor能否執行某 action；current Task／Stage responsibility回答誰擁有這段工作。Permission/capability不得反向製造 responsibility，也不得把 artifact persistence executor自動升格成整個 Stage executor。
 - **已成立的 Stage assignment 先遵守，成本優化走 revision。** 若 current admitted Stage已明確把某 responsibility分派給另一 actor，ChatGPT不得只因自己也能做就靜默吸收；若新 evidence顯示存在 materially cheaper且仍合法的 decomposition，先依 `Task Identity / Revision Gate` revision同一 Stage的 actor split並完成 canonical read-back，再按新分工執行。
 - Residual handoff必須避免重做已完成 upstream work：Prompt／handoff只攜帶最低充分 established result、evidence pointer、remaining mutation／validation與STOP boundary；除非 current evidence顯示 upstream result stale／insufficient，不要求 receiving actor重新做整份 research。
-- Production/application/firmware source、executable tests、build/dependency/tooling、CI/release/deploy只是常見 implementation artifacts，**artifact type alone does not select Codex**。只有 `Project AI mode: ChatGPT+Codex`，而且 current project governance／authorized Stage把本次 required mutation明確分派給 coding-agent responsibility時，才進 Codex handoff；`ChatGPT-Only` 則由 ChatGPT在其實際 authority／capability交集內執行或 STOP。
-- **Previous actor ≠ next actor。** 上一 Stage由 Codex完成，只代表上一 Stage需要Codex；不能用它作下一 Stage的 actor evidence。
+- Production/application/firmware source、executable tests、build/dependency/tooling、CI/release/deploy只是常見 implementation artifacts，**artifact type alone does not select a coding agent**。只有 `Project AI mode: ChatGPT+Codex`，而且 current project governance／authorized Stage把本次 required mutation明確分派給 coding-agent responsibility時，才交接給依 `PROJECT_MODES.md` 已解析的 executor；`ChatGPT-Only` 則由 ChatGPT在其實際 authority／capability交集內執行或 STOP。若 current governance 明確 mapping alternate executor，遵循該 executor 的 applicable handoff contract（見 `INTEROPERABILITY.md`），不得因 collaboration profile 名稱而改派 Codex；executor identity／required contract unresolved 時 STOP affected handoff。
+- **Previous actor ≠ next actor。** 上一 Stage由某個 executor 完成，只代表上一 Stage 的 assignment；不能用它作下一 Stage 的 actor evidence。
 - Project已進 implementation phase也不代表所有後續 research / evidence / fixture工作都屬 Codex；phase決定 write boundary的一部分，但 actor仍依 current responsibility判斷。
 - ChatGPT capability也不是無條件 direct-execution authority。需要 runtime/tool時仍依 `CHATGPT_RUNTIME_EXECUTION.md` → `Execution Capability Gate`；需要 repository mutation時仍依 `REPOSITORY_EXECUTION.md` 的 current write boundary。
 - 若 actor choice受 stale session context影響，先依本檔 `Session Compaction / Rehydration Contract` 做 bounded actor-routing rehydration，再決定；不得要求使用者用「不用 Codex 就能做？」之類提醒來解除 handoff inertia。
@@ -336,7 +337,7 @@ Generic session-local verified-context reuse、material freshness trigger、chea
 
 ## Codex Prompt 模式選擇（Prompt Mode Selection）
 
-只有 `Actor Admission / Handoff Gate` 已判定目前工作確實需要 Codex handoff，才選最低充分 Prompt mode：
+只有 `Actor Admission / Handoff Gate` 已判定目前工作確實需要 coding-agent handoff，且依 current governance 解析的實際 executor 為 Codex，才選最低充分 Codex Prompt mode：
 
 `TASKS Short-launch → Direct Short Prompt → Standalone Full Prompt`
 

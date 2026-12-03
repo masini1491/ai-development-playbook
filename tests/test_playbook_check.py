@@ -145,6 +145,55 @@ If this file or the host's native behavior conflicts with current repository can
         })
         self.assertEqual([], playbook_check.check_repository(root))
 
+    def test_chat_init_explicit_activation_heading_requires_target(self) -> None:
+        root = self.make_repo({
+            "CHAT_INIT.md": "# Init\n\n## 最低必要路由\n\n- activation\n  → `ACTIVATION_ADAPTERS.md` → `Missing Gate`\n",
+            "ACTIVATION_ADAPTERS.md": "# Activation\n\n## Existing Gate\n",
+        })
+        diagnostics = playbook_check.check_repository(root)
+        self.assertEqual(["ROUTER_SECTION"], [item.code for item in diagnostics])
+        self.assertIn("ACTIVATION_ADAPTERS.md → Missing Gate", diagnostics[0].message)
+
+    def test_chat_init_recovery_heading_requires_target(self) -> None:
+        root = self.make_repo({
+            "CHAT_INIT.md": "# Init\n\n## Repository Read Acquisition / Recovery Gate\n\n- recovery → `GITHUB_OPERATIONS.md` → `Existing Gate`、`Missing Gate`\n",
+            "GITHUB_OPERATIONS.md": "# GitHub\n\n## Existing Gate\n",
+        })
+        diagnostics = playbook_check.check_repository(root)
+        self.assertEqual(["ROUTER_SECTION"], [item.code for item in diagnostics])
+        self.assertIn("GITHUB_OPERATIONS.md → Missing Gate", diagnostics[0].message)
+
+    def test_capability_index_evidence_pointer_requires_target(self) -> None:
+        root = self.make_repo({
+            "CAPABILITY_INDEX.md": "# Index\n\n## Capability pointers\n\n| Capability | Pointer | Note |\n| evidence | `DEBUG_VALIDATION.md` → `BEH-999` | example |\n",
+            "DEBUG_VALIDATION.md": "# Validation\n\n**BEH-010 — Existing scenario**\n",
+        })
+        diagnostics = playbook_check.check_repository(root)
+        self.assertEqual(["ROUTER_SECTION"], [item.code for item in diagnostics])
+        self.assertIn("DEBUG_VALIDATION.md → BEH-999", diagnostics[0].message)
+
+    def test_explicit_pointers_accept_aliases_lists_chains_and_scenario_labels(self) -> None:
+        root = self.make_repo({
+            **self.valid_adapter_files(),
+            "CHAT_INIT.md": "# Init\n\n## Repository Read Acquisition / Recovery Gate\n\n- recovery → `GITHUB_OPERATIONS.md` → `Read Gate`、`Second Gate`\n\n## 最低必要路由\n\n- activation\n  → `ACTIVATION_ADAPTERS.md` → `Activation Gate`；also `AI_CONTEXT.md` → `Context Gate`／`Second Gate`\n",
+            "GITHUB_OPERATIONS.md": "# GitHub\n\n## Read Gate（Recovery）\n\n## Second Gate\n",
+            "ACTIVATION_ADAPTERS.md": "# Activation\n\n## Activation Gate／Conditional Activation\n",
+            "AI_CONTEXT.md": "# Context\n\n## Context Gate\n\n## Second Gate\n",
+            "CAPABILITY_INDEX.md": "# Index\n\n## Capability pointers\n\n| evidence | `AGENTS.md` → `Tooling` → `tools/README.md` → `Input Gate`；evidence：`DEBUG_VALIDATION.md` → `BEH-010`、`evals/runs/BEH-010.json` | `AI_CONTEXT.md` → `Not A Pointer` |\n",
+            "AGENTS.md": "# Governance\n\n## Tooling\n",
+            "tools/README.md": "# Tools\n\n## Input Gate\n",
+            "DEBUG_VALIDATION.md": "# Validation\n\n**BEH-010 — Existing scenario**\n",
+            "evals/runs/BEH-010.json": "{}\n",
+        })
+        self.assertEqual([], playbook_check.check_repository(root))
+
+    def test_explicit_pointers_ignore_fences_and_nonrouting_prose(self) -> None:
+        root = self.make_repo({
+            "CHAT_INIT.md": "# Init\n\n## Repository Read Acquisition / Recovery Gate\n\n```markdown\n- sample → `AI_CONTEXT.md` → `Missing Gate`\n```\n\n## Other text\n\n- prose → `AI_CONTEXT.md` → `Missing Gate`\n",
+            "AI_CONTEXT.md": "# Context\n",
+        })
+        self.assertEqual([], playbook_check.check_repository(root))
+
     def test_unclosed_fence_fails(self) -> None:
         root = self.make_repo({"README.md": "# Demo\n\n```text\nnot closed\n"})
         diagnostics = playbook_check.check_repository(root)
