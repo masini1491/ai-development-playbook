@@ -36,6 +36,8 @@ Scenario ownership：
 
 `agent`、`model`、`runtime`、`comparison_group` 等欄位只有在可可靠取得且會改善 reproducibility 時才保存；不知道就不要猜。
 
+可選的 `scenario_variant`、`evidence_scope`（非空字串）與 `unobserved_scope`（非空字串的陣列，可為空）保存實際測試條件、證據範圍及未觀察項目。舊紀錄不必補寫；缺欄位不表示完整涵蓋，空陣列也不自行證明完整性。
+
 `response_reference` 應指向可追溯 evidence；若完整 response 因 conversation-local、privacy、授權或保存成本無法進 repository，必須明確說明限制，不得假裝 repository record 本身等於完整原始 transcript。
 
 ## Canary / compatibility evidence
@@ -73,5 +75,7 @@ python tools/behavioral_eval.py --matrix evals/regression_matrix.json evals/runs
 ```
 
 工具只驗證 run-record 結構、固定比較組輸入、regression-selection metadata 與 deterministic summary；它**不判斷 AI 語意是否真的符合 scenario**。Behavioral PASS / FAIL / INCONCLUSIVE 仍依 `DEBUG_VALIDATION.md` 的 canonical scenario contract 與實際 observable evidence 判定。
+
+`SUMMARY` 只統計相同 scenario ID、run kind、完整 `playbook_sha`／`scenario_contract_sha`、variant、evidence scope 與 unobserved scope 的紀錄；不同 evidence tier、revision 或範圍分列。未宣告的 metadata（包括舊紀錄缺少的 run kind）顯示 `unspecified`，不推定為 formal 或 full coverage。這是 record count，不是 scenario coverage、當前 revision 的 behavioral PASS 或新語意測試；仍需讀原始紀錄理解限制。
 
 核心原則：**保存足以重現與比較的 behavioral evidence metadata；matrix 只幫忙選測試，不把 empirical record、summary、selector 或 validator 變成新的 policy authority。**

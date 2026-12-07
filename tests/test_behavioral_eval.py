@@ -112,9 +112,93 @@ class BehavioralEvalTests(unittest.TestCase):
             record["classification"] = classification
             records.append(record)
         self.assertEqual(
-            ["BEH-008: 2 PASS / 1 FAIL / 1 INCONCLUSIVE"],
+            [
+                f"BEH-008 [run_kind=formal; playbook_sha={'0' * 40}; "
+                "scenario_contract_sha=unspecified; scenario_variant=unspecified; "
+                "evidence_scope=unspecified; unobserved_scope=unspecified]: "
+                "2 PASS / 1 FAIL / 1 INCONCLUSIVE"
+            ],
             behavioral_eval.summarize(records),
         )
+
+    def test_summary_preserves_declared_scope_and_variant(self) -> None:
+        record = self.valid_record()
+        record.update(
+            scenario_id="BEH-027",
+            scenario_variant="executor substitution — explicitly mapped Antigravity available",
+            evidence_scope="decision-only; user-supplied independent-session response",
+            unobserved_scope=["actual agent execution", "other four conditions"],
+            scenario_contract_sha="0" * 40,
+        )
+        self.assertEqual([], behavioral_eval.validate_record(record))
+        line, = behavioral_eval.summarize([record])
+        self.assertIn("BEH-027 [run_kind=formal;", line)
+        self.assertIn(f"playbook_sha={'0' * 40}; scenario_contract_sha={'0' * 40};", line)
+        self.assertIn('scenario_variant="executor substitution — explicitly mapped Antigravity available"', line)
+        self.assertIn('evidence_scope="decision-only; user-supplied independent-session response"', line)
+        self.assertIn('unobserved_scope=["actual agent execution", "other four conditions"]', line)
+        self.assertTrue(line.endswith("1 PASS / 0 FAIL / 0 INCONCLUSIVE"))
+
+    def test_summary_separates_formal_retrospective_and_revisions(self) -> None:
+        formal = self.valid_record()
+        later_formal = dict(formal, playbook_sha="2" * 40)
+        retrospective = dict(formal, run_kind="retrospective", scenario_contract_sha="1" * 40)
+        later_contract = dict(retrospective, scenario_contract_sha="3" * 40)
+        records = [formal, later_formal, retrospective, later_contract]
+        lines = behavioral_eval.summarize(records)
+        self.assertEqual(4, len(lines))
+        self.assertEqual(lines, behavioral_eval.summarize(reversed(records)))
+        self.assertEqual(2, sum("run_kind=formal;" in line for line in lines))
+        self.assertEqual(2, sum("run_kind=retrospective;" in line for line in lines))
+        self.assertTrue(any(f"playbook_sha={'2' * 40};" in line for line in lines))
+        for sha in ("1" * 40, "3" * 40):
+            self.assertTrue(any(f"scenario_contract_sha={sha};" in line for line in lines))
+        self.assertTrue(all(line.endswith("1 PASS / 0 FAIL / 0 INCONCLUSIVE") for line in lines))
+
+    def test_summary_never_merges_different_evidence_boundaries(self) -> None:
+        record = dict(self.valid_record(), scenario_variant="A", evidence_scope="decision-only",
+                      unobserved_scope=["execution"])
+        different_variant = dict(record, scenario_variant="B")
+        different_scope = dict(record, evidence_scope="runtime")
+        different_unobserved = dict(record, unobserved_scope=["validation"])
+        self.assertEqual(4, len(behavioral_eval.summarize(
+            [record, different_variant, different_scope, different_unobserved]
+        )))
+
+    def test_summary_legacy_missing_metadata_stays_unspecified(self) -> None:
+        formal = self.valid_record()
+        legacy = dict(formal)
+        del legacy["run_kind"]
+        self.assertEqual([], behavioral_eval.validate_record(legacy))
+        lines = behavioral_eval.summarize([formal, legacy])
+        self.assertEqual(2, len(lines))
+        self.assertTrue(any("run_kind=unspecified;" in line for line in lines))
+        for line in lines:
+            self.assertIn("scenario_variant=unspecified; evidence_scope=unspecified; unobserved_scope=unspecified", line)
+
+    def test_optional_scope_metadata_rejects_malformed_values(self) -> None:
+        for field, value in (
+            ("scenario_variant", []),
+            ("scenario_variant", " "),
+            ("evidence_scope", None),
+            ("evidence_scope", ""),
+            ("unobserved_scope", "execution"),
+            ("unobserved_scope", [""]),
+            ("unobserved_scope", [1]),
+        ):
+            with self.subTest(field=field, value=value):
+                record = self.valid_record()
+                record[field] = value
+                self.assertTrue(any(field in error for error in behavioral_eval.validate_record(record)))
+        record = dict(self.valid_record(), unobserved_scope=[])
+        self.assertEqual([], behavioral_eval.validate_record(record))
+        self.assertIn("unobserved_scope=[]", behavioral_eval.summarize([record])[0])
+
+    def test_summary_metadata_escapes_line_breaks(self) -> None:
+        record = dict(self.valid_record(), evidence_scope="decision-only\nnot executed")
+        line, = behavioral_eval.summarize([record])
+        self.assertNotIn("\n", line)
+        self.assertIn('evidence_scope="decision-only\\nnot executed"', line)
 
     def test_valid_regression_matrix_passes(self) -> None:
         self.assertEqual([], behavioral_eval.validate_regression_matrix(self.current_matrix()))

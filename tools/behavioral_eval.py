@@ -48,6 +48,15 @@ def validate_record(record: dict[str, Any]) -> list[str]:
     if not isinstance(reference, str) or not reference.strip():
         errors.append("response_reference must be a non-empty string")
 
+    for field in ("scenario_variant", "evidence_scope"):
+        if field in record and (not isinstance(record[field], str) or not record[field].strip()):
+            errors.append(f"{field} must be a non-empty string when provided")
+
+    if "unobserved_scope" in record:
+        unobserved = record["unobserved_scope"]
+        if not isinstance(unobserved, list) or not all(isinstance(item, str) and item.strip() for item in unobserved):
+            errors.append("unobserved_scope must be a list of non-empty strings when provided")
+
     contract_sha = record.get("scenario_contract_sha")
     if run_kind == "retrospective":
         if not isinstance(contract_sha, str) or not SHA_RE.fullmatch(contract_sha):
@@ -84,19 +93,38 @@ def validate_comparison_groups(records: Iterable[dict[str, Any]]) -> list[str]:
     return errors
 
 
+def _summary_metadata(record: dict[str, Any], field: str) -> str:
+    # JSON rendering preserves declared values and keeps each summary on one line.
+    return json.dumps(record[field], ensure_ascii=False) if field in record else "unspecified"
+
+
 def summarize(records: Iterable[dict[str, Any]]) -> list[str]:
-    counts: dict[str, Counter[str]] = defaultdict(Counter)
+    """Count records only within an identical declared evidence scope and revision."""
+    counts: dict[tuple[str, ...], Counter[str]] = defaultdict(Counter)
     for record in records:
         scenario_id = record.get("scenario_id")
         classification = record.get("classification")
         if scenario_id in SCENARIO_IDS and classification in CLASSIFICATIONS:
-            counts[scenario_id][classification] += 1
+            key = (
+                scenario_id,
+                record.get("run_kind", "unspecified"),
+                record.get("playbook_sha", "unspecified"),
+                record.get("scenario_contract_sha") or "unspecified",
+                _summary_metadata(record, "scenario_variant"),
+                _summary_metadata(record, "evidence_scope"),
+                _summary_metadata(record, "unobserved_scope"),
+            )
+            counts[key][classification] += 1
 
     lines: list[str] = []
-    for scenario_id in sorted(counts):
-        counter = counts[scenario_id]
+    for key in sorted(counts):
+        scenario_id, run_kind, playbook_sha, contract_sha, variant, scope, unobserved = key
+        counter = counts[key]
         lines.append(
-            f"{scenario_id}: {counter['PASS']} PASS / {counter['FAIL']} FAIL / "
+            f"{scenario_id} [run_kind={run_kind}; playbook_sha={playbook_sha}; "
+            f"scenario_contract_sha={contract_sha}; scenario_variant={variant}; "
+            f"evidence_scope={scope}; unobserved_scope={unobserved}]: "
+            f"{counter['PASS']} PASS / {counter['FAIL']} FAIL / "
             f"{counter['INCONCLUSIVE']} INCONCLUSIVE"
         )
     return lines
@@ -226,6 +254,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if loaded:
         print("SUMMARY")
+        print("Recorded classifications only; not scenario coverage or current-revision validation.")
         for line in summarize(loaded):
             print(line)
 
