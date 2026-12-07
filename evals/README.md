@@ -38,6 +38,8 @@ Scenario ownership：
 
 可選的 `scenario_variant`、`evidence_scope`（非空字串）與 `unobserved_scope`（非空字串的陣列，可為空）保存實際測試條件、證據範圍及未觀察項目。舊紀錄不必補寫；缺欄位不表示完整涵蓋，空陣列也不自行證明完整性。
 
+使用 `comparison_group` 時（非空字串），每筆必須明確宣告且同組固定 `scenario_id`、`playbook_sha`、`stimulus`、`run_kind`、`scenario_contract_sha`、`scenario_variant`、`evidence_scope`、`unobserved_scope`。Formal 比較也須填實際 scenario contract SHA；若同於受測版本，直接填同一 SHA。不得以缺欄位、`unknown` 或 `unspecified` 代替比較條件。確實不適用的 variant／scope 可明示 `not-applicable`；unobserved scope 使用陣列（例如 `["not-applicable"]`），`[]` 只代表沒有列出未觀察項目，不是完整覆蓋證明。不同 model／agent／runtime／classification 仍可比較；metadata 一致只證明結構條件相容，不能代替 `DEBUG_VALIDATION.md` 的實驗隔離、實際觀察或語意判定。未使用 comparison group 的舊紀錄維持相容。
+
 `response_reference` 應指向可追溯 evidence；若完整 response 因 conversation-local、privacy、授權或保存成本無法進 repository，必須明確說明限制，不得假裝 repository record 本身等於完整原始 transcript。
 
 ## Canary / compatibility evidence

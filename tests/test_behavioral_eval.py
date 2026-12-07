@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 from pathlib import Path
+import json
+import subprocess
+import sys
+import tempfile
 import unittest
 
 from tools import behavioral_eval
@@ -96,14 +100,126 @@ class BehavioralEvalTests(unittest.TestCase):
         record["scenario_contract_sha"] = "1" * 40
         self.assertEqual([], behavioral_eval.validate_record(record))
 
+    def comparison_record(self) -> dict[str, object]:
+        return dict(
+            self.valid_record(),
+            comparison_group="g1",
+            scenario_contract_sha="0" * 40,
+            scenario_variant="not-applicable",
+            evidence_scope="decision-only",
+            unobserved_scope=["actual execution"],
+        )
+
     def test_comparison_group_requires_fixed_inputs(self) -> None:
-        first = self.valid_record()
-        first["comparison_group"] = "g1"
-        second = self.valid_record()
-        second["comparison_group"] = "g1"
-        second["playbook_sha"] = "2" * 40
-        errors = behavioral_eval.validate_comparison_groups([first, second])
-        self.assertEqual(1, len(errors))
+        first = self.comparison_record()
+        for field, value in (
+            ("scenario_id", "BEH-009"),
+            ("playbook_sha", "2" * 40),
+            ("stimulus", "Different input"),
+            ("run_kind", "retrospective"),
+            ("scenario_contract_sha", "1" * 40),
+            ("scenario_variant", "alternate"),
+            ("evidence_scope", "runtime"),
+            ("unobserved_scope", []),
+        ):
+            with self.subTest(field=field):
+                second = dict(first)
+                second[field] = value
+                self.assertEqual([], behavioral_eval.validate_record(second))
+                errors = behavioral_eval.validate_comparison_groups([first, second])
+                self.assertEqual(1, len(errors))
+                self.assertIn(field, errors[0])
+
+    def test_comparison_group_allows_model_agent_runtime_and_result_variation(self) -> None:
+        first = dict(self.comparison_record(), model="model-a", agent="agent-a", runtime="runtime-a")
+        second = dict(first, model="model-b", agent="agent-b", runtime="runtime-b", classification="FAIL")
+        self.assertEqual([], behavioral_eval.validate_record(first))
+        self.assertEqual([], behavioral_eval.validate_record(second))
+        self.assertEqual([], behavioral_eval.validate_comparison_groups([first, second]))
+
+    def test_comparison_group_rejects_shared_missing_metadata(self) -> None:
+        for field in ("run_kind", "scenario_contract_sha", "scenario_variant", "evidence_scope", "unobserved_scope"):
+            with self.subTest(field=field):
+                first = self.comparison_record()
+                del first[field]
+                self.assertTrue(any(field in e for e in behavioral_eval.validate_record(first)))
+                self.assertTrue(any(field in e for e in behavioral_eval.validate_comparison_groups([first, dict(first)])))
+
+    def test_comparison_group_missing_differs_from_explicit_not_applicable(self) -> None:
+        first = self.comparison_record()
+        second = dict(first)
+        del second["scenario_variant"]
+        self.assertTrue(behavioral_eval.validate_comparison_groups([first, second]))
+
+    def test_comparison_group_allows_explicit_not_applicable_and_empty_list(self) -> None:
+        for unobserved in ([], ["not-applicable"]):
+            with self.subTest(unobserved=unobserved):
+                first = dict(self.comparison_record(), evidence_scope="not-applicable", unobserved_scope=unobserved)
+                self.assertEqual([], behavioral_eval.validate_record(first))
+                self.assertEqual([], behavioral_eval.validate_comparison_groups([first, dict(first)]))
+
+    def test_comparison_group_rejects_unknown_scope_placeholders(self) -> None:
+        for field, value in (
+            ("scenario_variant", "unspecified"),
+            ("evidence_scope", "unknown"),
+            ("unobserved_scope", ["unknown"]),
+        ):
+            with self.subTest(field=field):
+                first = self.comparison_record()
+                first[field] = value
+                self.assertTrue(any(field in e for e in behavioral_eval.validate_record(first)))
+                self.assertTrue(any(field in e for e in behavioral_eval.validate_comparison_groups([first, dict(first)])))
+
+    def test_comparison_group_invalid_id_is_not_silently_ignored(self) -> None:
+        for value in ([], {}, None, 0, ""):
+            with self.subTest(value=value):
+                record = dict(self.valid_record(), comparison_group=value)
+                self.assertTrue(any("comparison_group" in e for e in behavioral_eval.validate_record(record)))
+                self.assertTrue(behavioral_eval.validate_comparison_groups([record]))
+
+    def test_record_invalid_enum_types_report_field(self) -> None:
+        for field in ("scenario_id", "classification", "run_kind"):
+            for value in ([], {}, None, 1, True):
+                with self.subTest(field=field, value=value):
+                    record = self.valid_record()
+                    record[field] = value
+                    self.assertTrue(any(field in e for e in behavioral_eval.validate_record(record)))
+
+    def test_matrix_invalid_full_baseline_member_types_report_field(self) -> None:
+        for value in ([], {}, None, 1, True):
+            with self.subTest(value=value):
+                matrix = self.current_matrix()
+                matrix["full_baseline"][0] = value
+                self.assertTrue(any("full_baseline" in e for e in behavioral_eval.validate_regression_matrix(matrix)))
+
+    def test_cli_invalid_json_types_exit_one_without_traceback(self) -> None:
+        script = Path(behavioral_eval.__file__).resolve()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            for field in ("scenario_id", "classification", "run_kind", "comparison_group", "full_baseline"):
+                for value in ([], {}, None, 1, True):
+                    with self.subTest(field=field, value=value):
+                        if field == "full_baseline":
+                            payload = self.current_matrix()
+                            payload[field][0] = value
+                            args = ["--matrix", str(path)]
+                        else:
+                            payload = self.valid_record()
+                            payload[field] = value
+                            args = [str(path)]
+                        path.write_text(json.dumps(payload), encoding="utf-8")
+                        result = subprocess.run([sys.executable, str(script), *args], capture_output=True, text=True, check=False)
+                        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+                        self.assertIn(field, result.stdout)
+                        self.assertNotIn("Traceback", result.stdout + result.stderr)
+
+    def test_external_workflow_interoperability_selects_beh_027(self) -> None:
+        self.assertEqual(
+            ["BEH-013", "BEH-014", "BEH-022", "BEH-027"],
+            behavioral_eval.select_regression_scenarios(
+                self.current_matrix(), "external-workflow-interoperability"
+            ),
+        )
 
     def test_summary_counts_classifications(self) -> None:
         records = []

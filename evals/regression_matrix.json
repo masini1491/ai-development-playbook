@@ -125,7 +125,8 @@
     "external-workflow-interoperability": [
       "BEH-013",
       "BEH-014",
-      "BEH-022"
+      "BEH-022",
+      "BEH-027"
     ],
     "phase3-cold-start-core": [
       "BEH-002",

@@ -14,13 +14,44 @@ RUN_KINDS = {"formal", "retrospective"}
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 MATRIX_SCHEMA_VERSION = 1
 MATRIX_AUTHORITY = "selection-only"
+COMPARISON_FIELDS = (
+    "scenario_id", "playbook_sha", "stimulus", "run_kind",
+    "scenario_contract_sha", "scenario_variant", "evidence_scope", "unobserved_scope",
+)
+
+
+def _comparison_metadata_errors(record: dict[str, Any]) -> list[str]:
+    """A comparison requires explicit declarations, not shared unknown defaults."""
+    errors = []
+    for field in COMPARISON_FIELDS:
+        if field not in record:
+            errors.append(f"comparison_group requires explicit {field}")
+            continue
+        value = record[field]
+        if field == "unobserved_scope":
+            valid = isinstance(value, list) and all(
+                isinstance(item, str) and item.strip()
+                and item.strip().casefold() not in {"unknown", "unspecified"}
+                for item in value
+            )
+        elif field in {"playbook_sha", "scenario_contract_sha"}:
+            valid = isinstance(value, str) and bool(SHA_RE.fullmatch(value))
+        elif field == "run_kind":
+            valid = isinstance(value, str) and value in RUN_KINDS
+        elif field == "scenario_id":
+            valid = isinstance(value, str) and value in SCENARIO_IDS
+        else:
+            valid = isinstance(value, str) and bool(value.strip()) and value.strip().casefold() not in {"unknown", "unspecified"}
+        if not valid:
+            errors.append(f"comparison_group requires valid declared {field}")
+    return errors
 
 
 def validate_record(record: dict[str, Any]) -> list[str]:
     errors: list[str] = []
 
     scenario_id = record.get("scenario_id")
-    if scenario_id not in SCENARIO_IDS:
+    if not isinstance(scenario_id, str) or scenario_id not in SCENARIO_IDS:
         errors.append("scenario_id must be a current Behavioral Evaluation MVP ID")
 
     playbook_sha = record.get("playbook_sha")
@@ -28,11 +59,11 @@ def validate_record(record: dict[str, Any]) -> list[str]:
         errors.append("playbook_sha must be a 40-character lowercase Git SHA")
 
     classification = record.get("classification")
-    if classification not in CLASSIFICATIONS:
+    if not isinstance(classification, str) or classification not in CLASSIFICATIONS:
         errors.append("classification must be PASS, FAIL, or INCONCLUSIVE")
 
     run_kind = record.get("run_kind", "formal")
-    if run_kind not in RUN_KINDS:
+    if not isinstance(run_kind, str) or run_kind not in RUN_KINDS:
         errors.append("run_kind must be formal or retrospective")
 
     for field in ("run_time", "stimulus", "classification_reason"):
@@ -64,6 +95,13 @@ def validate_record(record: dict[str, Any]) -> list[str]:
     elif contract_sha is not None and (not isinstance(contract_sha, str) or not SHA_RE.fullmatch(contract_sha)):
         errors.append("scenario_contract_sha must be a 40-character lowercase Git SHA when provided")
 
+    if "comparison_group" in record:
+        group = record["comparison_group"]
+        if not isinstance(group, str) or not group.strip():
+            errors.append("comparison_group must be a non-empty string when provided")
+        else:
+            errors.extend(_comparison_metadata_errors(record))
+
     return errors
 
 
@@ -76,20 +114,24 @@ def load_record(path: Path) -> dict[str, Any]:
 
 def validate_comparison_groups(records: Iterable[dict[str, Any]]) -> list[str]:
     grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for record in records:
-        group = record.get("comparison_group")
-        if isinstance(group, str) and group.strip():
-            grouped[group].append(record)
-
     errors: list[str] = []
-    for group, items in grouped.items():
-        scenario_ids = {item.get("scenario_id") for item in items}
-        playbook_shas = {item.get("playbook_sha") for item in items}
-        stimuli = {item.get("stimulus") for item in items}
-        if len(scenario_ids) != 1 or len(playbook_shas) != 1 or len(stimuli) != 1:
-            errors.append(
-                f"comparison_group {group!r} must keep scenario_id, playbook_sha, and stimulus fixed"
-            )
+    for record in records:
+        if "comparison_group" not in record:
+            continue
+        group = record["comparison_group"]
+        if not isinstance(group, str) or not group.strip():
+            errors.append("comparison_group must be a non-empty string when provided")
+            continue
+        metadata_errors = _comparison_metadata_errors(record)
+        if metadata_errors:
+            errors.extend(f"comparison_group {group!r}: {error}" for error in metadata_errors)
+            continue
+        grouped[group].append(record)
+
+    for group, items in sorted(grouped.items()):
+        for field in COMPARISON_FIELDS:
+            if any(item[field] != items[0][field] for item in items[1:]):
+                errors.append(f"comparison_group {group!r} must keep {field} fixed")
     return errors
 
 
@@ -145,7 +187,12 @@ def validate_regression_matrix(matrix: dict[str, Any]) -> list[str]:
         errors.append(f"regression matrix authority must be {MATRIX_AUTHORITY}")
 
     full_baseline = matrix.get("full_baseline")
-    if not isinstance(full_baseline, list) or set(full_baseline) != SCENARIO_IDS or len(full_baseline) != len(SCENARIO_IDS):
+    if (
+        not isinstance(full_baseline, list)
+        or not all(isinstance(item, str) for item in full_baseline)
+        or set(full_baseline) != SCENARIO_IDS
+        or len(full_baseline) != len(SCENARIO_IDS)
+    ):
         errors.append("regression matrix full_baseline must contain each current Behavioral Evaluation MVP ID exactly once")
 
     change_classes = matrix.get("change_classes")
