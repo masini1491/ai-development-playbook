@@ -84,6 +84,18 @@ or:
 
 An explicit chat choice is sufficient to resolve the mode for the **current conversation**. Durable persistence into `AGENTS.md` or equivalent project governance is a separate repository mutation: perform it only when Current Write Target, existing governance mutation authority, current Task/Stage authorization, and permission/capability all allow that write. Mode selection itself does not grant ChatGPT permission to rewrite governance. If durable persistence is not currently authorized, retain the current-chat choice for this session and leave the repository unchanged rather than self-expanding authority.
 
+
+When selecting a mode or normalizing existing project governance, align the intended maintenance responsibilities with the actual repository-declared path/action authority. In `ChatGPT-Only`, a coordination-only allowlist does not establish authority for canonical docs, source, tests, tooling or Git mutation. Check only the surfaces needed by the intended workflow; an intentionally narrower scope is valid. If required maintenance authority is missing or ambiguous, report the scoped authority gap and identify the governance change needed from an already-authorized maintainer (for example, the human repository maintainer). Keep affected mutations stopped until the authorized governance change is effective and canonically read back. Follow [Coordination Write Allowlist](REPOSITORY_EXECUTION.md#coordination-write-allowlist), including its no-self-expansion rule. This is part of initialization/normalization, not a new per-task gate.
+
+Example of an explicit maintenance declaration for a project that intends ChatGPT to handle its implementation as well as planning (adapt the scope and restrictions to the actual project; the example itself grants no authority):
+
+```text
+Project AI mode: ChatGPT-Only
+ChatGPT maintenance authority: create/update project governance, canonical technical docs, source, tests and tooling within explicitly authorized Task/Stage paths; run authorized validation and commit/push approved changes.
+Authority changes: the human maintainer owns changes to actor/path/action permissions; ordinary governance maintenance does not grant authority expansion.
+Restrictions: retain repository-specific exclusions, validation and approval gates; deletion, release, deployment and external-service mutation require applicable explicit authorization. No secrets access is implied.
+```
+
 A fresh session must not rely on old chat memory instead of current repository governance. If the durable declaration is still absent, the fresh session returns to **mode not yet selected** until the user or current project governance explicitly selects one again.
 
 Changing an existing project's mode is a governance change. Do not infer a mode switch from a one-off handoff, temporary tool outage, generic continuation such as「好／繼續」, or the fact that one actor completed the previous Stage.
