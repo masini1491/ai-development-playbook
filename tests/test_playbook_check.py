@@ -43,6 +43,75 @@ If this file or the host's native behavior conflicts with current repository can
             files[relative] = self.adapter_text(host)
         return files
 
+    def test_codex_host_payload_allows_more_than_chatgpt_limit(self) -> None:
+        root = self.make_repo({"CODEX_DESKTOP_INSTRUCTIONS.txt": "Rule. " * 300})
+        self.assertEqual([], playbook_check._check_codex_host_instructions(root, required=True))
+
+    def test_codex_host_payload_rejects_missing_blank_fenced_and_unreadable(self) -> None:
+        name = "CODEX_DESKTOP_INSTRUCTIONS.txt"
+        for contents in (None, b" \n", b"\x60\x60\x60text\nBody\n\x60\x60\x60\n", b"~~~\nBody\n~~~", b"\xff"):
+            with self.subTest(contents=contents):
+                root = self.make_repo({})
+                if contents is not None:
+                    (root / name).write_bytes(contents)
+                result = playbook_check._check_codex_host_instructions(root, required=True)
+                self.assertEqual([("CODEX_HOST_INSTRUCTIONS", name)], [(d.code, d.path) for d in result])
+
+    def minimal_canary(self) -> dict:
+        return {
+            "schema_version": 1,
+            "authority": "freshness-canary-only",
+            "as_of": "2000-02-29",
+            "anti_stale_classes": {"Future class": {"last_confirmed_exact": "Future model"}},
+            "extension_field": {"allowed": True},
+        }
+
+    def test_canary_accepts_structural_record_without_latestness_claim(self) -> None:
+        root = self.make_repo({"MODEL_FRESHNESS_CANARY.json": json.dumps(self.minimal_canary())})
+        self.assertEqual([], playbook_check._check_model_freshness_canary(root, required=True))
+
+    def test_canary_rejects_missing_unreadable_and_invalid_json(self) -> None:
+        name = "MODEL_FRESHNESS_CANARY.json"
+        for contents in (None, b"\xff", b"{", b"[]", b'{"value": NaN}'):
+            with self.subTest(contents=contents):
+                root = self.make_repo({})
+                if contents is not None:
+                    (root / name).write_bytes(contents)
+                result = playbook_check._check_model_freshness_canary(root, required=True)
+                self.assertEqual([("MODEL_FRESHNESS_CANARY", name)], [(d.code, d.path) for d in result])
+
+    def test_canary_rejects_missing_or_invalid_required_fields(self) -> None:
+        name = "MODEL_FRESHNESS_CANARY.json"
+        valid = self.minimal_canary()
+        cases = [{k: v for k, v in valid.items() if k != key} for key in (
+            "schema_version", "authority", "as_of", "anti_stale_classes",
+        )]
+        cases.extend(dict(valid, **{key: value}) for key, value in (
+            ("schema_version", True), ("schema_version", 1.0), ("schema_version", 2),
+            ("authority", "latest-model-authority"), ("as_of", "2025-02-29"),
+            ("as_of", "20260228"), ("as_of", 20260228),
+            ("anti_stale_classes", []), ("anti_stale_classes", {}),
+            ("anti_stale_classes", {"Unknown": None}),
+            ("anti_stale_classes", {"Unknown": {"last_confirmed_exact": " "}}),
+            ("anti_stale_classes", {"Unknown": {"last_confirmed_exact": 1}}),
+        ))
+        for record in cases:
+            with self.subTest(record=record):
+                root = self.make_repo({name: json.dumps(record)})
+                self.assertEqual(
+                    ["MODEL_FRESHNESS_CANARY"],
+                    [d.code for d in playbook_check.check_repository(root)],
+                )
+
+    def test_full_playbook_requires_both_artifacts_without_affecting_small_fixtures(self) -> None:
+        root = self.make_repo({})
+        self.assertEqual([], playbook_check.check_repository(root))
+        self.assertEqual(
+            ["CODEX_HOST_INSTRUCTIONS", "MODEL_FRESHNESS_CANARY"],
+            [d.code for d in playbook_check.check_repository(root, require_maintenance_artifacts=True)],
+        )
+
+
     def test_valid_local_link_passes(self) -> None:
         root = self.make_repo({"README.md": "[Context](AI_CONTEXT.md)\n", "AI_CONTEXT.md": "# Context\n"})
         self.assertEqual([], playbook_check.check_repository(root))
