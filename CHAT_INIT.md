@@ -116,7 +116,7 @@ Tier 4 — Completion Evidence Closure
 - Project AI mode selection／mode unresolved／是否讓 Codex 參與 repository workflow
   → `PROJECT_MODES.md`
 - Cross-actor substantive user-facing reporting／language／result visibility／scope fidelity／timestamp／Reporting Pre-Send Gate
-  → `REPORTING.md`（adoption-level always-applicable；不因 direct-leaf reporting而 activate其他 shared owners）
+  → `REPORTING.md` → Section Router（adoption-level always-applicable；不因 direct-leaf reporting而 activate其他 shared owners）
 - ChatGPT planning／task contract／coordination admission／AI-originated durable work／Codex Prompt mode與handoff／result reconciliation／ChatGPT-specific delivery delta
   → `CHATGPT_WORKFLOW.md` → Section Router
 - pre-implementation research-bootstrap／reference synthesis／requirements／architecture形成期的 bounded direct-write
