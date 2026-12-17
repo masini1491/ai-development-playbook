@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+from datetime import date
 import json
 from pathlib import Path
 import re
@@ -427,6 +428,65 @@ def _check_chatgpt_custom_instructions(root: Path) -> list[Diagnostic]:
     return diagnostics
 
 
+def _check_codex_host_instructions(root: Path, *, required: bool) -> list[Diagnostic]:
+    name = "CODEX_DESKTOP_INSTRUCTIONS.txt"
+    path = root / name
+    if not path.exists() and not required:
+        return []
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return [Diagnostic(name, 1, "CODEX_HOST_INSTRUCTIONS", "Expected a readable UTF-8 Codex host instruction file")]
+    if not text.strip() or "```" in text or "~~~" in text:
+        return [Diagnostic(name, 1, "CODEX_HOST_INSTRUCTIONS", "Expected nonempty copy-ready plain text without Markdown fences")]
+    return []
+
+
+def _reject_non_json_constant(value: str) -> Any:
+    raise ValueError(f"Non-JSON constant: {value}")
+
+
+def _check_model_freshness_canary(root: Path, *, required: bool) -> list[Diagnostic]:
+    name = "MODEL_FRESHNESS_CANARY.json"
+    path = root / name
+    if not path.exists() and not required:
+        return []
+
+    def error(message: str, line: int = 1) -> list[Diagnostic]:
+        return [Diagnostic(name, line, "MODEL_FRESHNESS_CANARY", message)]
+
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"), parse_constant=_reject_non_json_constant)
+    except json.JSONDecodeError as exc:
+        return error("Invalid JSON", exc.lineno)
+    except (OSError, UnicodeError, ValueError, RecursionError):
+        return error("Expected a readable UTF-8 JSON canary")
+    if not isinstance(data, dict):
+        return error("Expected a JSON object")
+    version = data.get("schema_version")
+    if type(version) is not int or version != 1:
+        return error("schema_version must be integer 1")
+    if data.get("authority") != "freshness-canary-only":
+        return error("authority must be freshness-canary-only")
+    as_of = data.get("as_of")
+    try:
+        if not isinstance(as_of, str) or date.fromisoformat(as_of).isoformat() != as_of:
+            return error("as_of must be a calendar date in YYYY-MM-DD form")
+    except ValueError:
+        return error("as_of must be a calendar date in YYYY-MM-DD form")
+
+    classes = data.get("anti_stale_classes")
+    if not isinstance(classes, dict) or not classes:
+        return error("anti_stale_classes must be a nonempty object")
+    for entry in classes.values():
+        if not isinstance(entry, dict):
+            return error("Each anti_stale_classes entry must be an object")
+        exact = entry.get("last_confirmed_exact")
+        if not isinstance(exact, str) or not exact.strip():
+            return error("Each anti_stale_classes entry needs a nonempty last_confirmed_exact string")
+    return []
+
+
 def _check_cross_agent_adapters(root: Path) -> list[Diagnostic]:
     if not (root / "AGENTS.md").is_file():
         return []
@@ -580,7 +640,7 @@ def _check_machine_index(root: Path) -> list[Diagnostic]:
     return diagnostics
 
 
-def check_repository(root: Path) -> list[Diagnostic]:
+def check_repository(root: Path, *, require_maintenance_artifacts: bool = False) -> list[Diagnostic]:
     root = root.resolve()
     diagnostics: list[Diagnostic] = []
     for path in _markdown_files(root):
@@ -592,6 +652,8 @@ def check_repository(root: Path) -> list[Diagnostic]:
         diagnostics.extend(_check_fences(path, root, text))
     diagnostics.extend(_check_same_repository_absolute_anchors(root))
     diagnostics.extend(_check_chatgpt_custom_instructions(root))
+    diagnostics.extend(_check_codex_host_instructions(root, required=require_maintenance_artifacts))
+    diagnostics.extend(_check_model_freshness_canary(root, required=require_maintenance_artifacts))
     diagnostics.extend(_check_cross_agent_adapters(root))
     diagnostics.extend(_check_machine_index(root))
     return sorted(diagnostics)
@@ -615,7 +677,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR RUNTIME Repository root is not a directory: {root}", file=sys.stderr)
         return 2
     try:
-        diagnostics = check_repository(root)
+        diagnostics = check_repository(
+            root, require_maintenance_artifacts=root == Path(__file__).resolve().parents[1]
+        )
     except (OSError, UnicodeError) as exc:
         print(f"ERROR RUNTIME {exc}", file=sys.stderr)
         return 2
