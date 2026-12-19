@@ -527,6 +527,8 @@ Behavior-preserving／mechanical Stage 的完整 readability baseline 以 `RESEA
 
 Output suppression 不得破壞 validation contract；required diagnostics / audit / failure reproduction / security-safety evidence / formal gate log 應保留在適當 artifact/file，並可 targeted read。
 
+對已獲授權、具有可確認 Run／Process Identity 的長時間 CI／Build／Test，若 execution surface 原生支援有界的確定性等待／狀態監控，優先讓工具內部完成必要輪詢，避免每次僅為確認「仍在執行」就重新進入模型推理。監控應有明確 timeout／停止條件、受控輸出及必要終態 evidence；狀態改變、失敗、疑似停滯或需要工程判斷時才回到模型。若缺少可靠工具能力或合法授權，維持 `DEBUG_VALIDATION.md` 的 bounded supervision／STOP 邊界；不得降低 run identity、validation、stall detection 或 required observability。
+
 Long-running operation 已由 `DEBUG_VALIDATION.md` 的 supervision gate 確認為 healthy / active 後，**內部 bounded polling／inspection 可以依 correctness 需要繼續，但 user-facing progress update 預設採 event-driven，而不是 timer-driven**：
 
 - 優先在 material phase／stage transition、materially new progress evidence、stall suspicion／state reclassification、completion、new blocker／permission boundary，或使用者明確詢問時回報。
