@@ -362,6 +362,8 @@ Decision needed: <user decides whether to relaunch>
 
 只有 evidence 不足且能說明缺少哪個答案時才擴張。
 
+當已取得足以支援下一個已授權行動的必要 Evidence，停止擴張或無理由重讀相同 Context。若後續唯讀探索無法回答新的、具體的必要問題，停止無進展探索，轉入已授權的實作／驗證步驟，或回報明確阻礙。已驗證且未因 material trigger 失效的 Context，依 `AI_CONTEXT.md` 的 Session-local Verified Context Reuse 沿用；不得為節流而跳過治理、必要根因證據、安全限制或正式驗收。
+
 **Progressive Reading 只控制 task-specific Context expansion，不得用來跳過本檔 always-on reporting contract。** 若 project governance 已 routing 到本檔，Codex 每次 execution 都至少取得 reporting contract，再對其他章節維持最低充分讀取。
 
 不要預設最大 Context、1M context、Fast、Ultra、Max 或 Multi-Agent。
